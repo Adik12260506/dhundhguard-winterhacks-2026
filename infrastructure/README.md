@@ -2,7 +2,7 @@
 
 This directory contains the real, cost-conscious AWS Serverless Application Model (SAM) deployment template for the existing DHUNDHGUARD FastAPI application and supporting AWS services.
 
-> **Current Status:** Deployment artifacts are authored and validated locally, **not yet deployed to AWS** because `aws` CLI, `sam` CLI, and AWS credentials are not present in the current workspace environment.
+> **Current Status:** Source code is published to GitHub (`https://github.com/Adik12260506/dhundhguard-winterhacks-2026`, branch `main`). Deployment artifacts are authored and unit-tested locally, **not yet deployed to AWS** because `aws` CLI, `sam` CLI, `docker`, and AWS credentials are not present in the current workspace environment.
 
 ## Architecture & Cost Controls
 
@@ -38,11 +38,11 @@ ALLOWED_CORS_ORIGINS="https://<your-amplify-branch>.<app-id>.amplifyapp.com,http
 
 Note the `ApiBaseUrl` output (e.g., `https://abc123.execute-api.ap-south-1.amazonaws.com`).
 
-> Note: `sam build` installs dependencies from `backend/requirements.txt` unless configured otherwise. Before deploying, copy `backend/requirements-lambda.txt` (which includes `mangum` and `boto3` and omits `uvicorn[standard]`) or pass the appropriate SAM manifest so the Lambda zip contains `mangum` and `boto3`.
+> Note: Both Lambda functions use `Metadata: BuildMethod: makefile`, so `sam build` invokes `backend/Makefile` to install directly from `backend/requirements-lambda.txt` (including `mangum` and `boto3`, omitting `uvicorn[standard]`) and copy only `app/` into each build artifact without modifying `backend/requirements.txt`.
 
 ## Step 2: Deploy Frontend (AWS Amplify)
 
-1. Initialize Git and push this repository to GitHub/GitLab/CodeCommit (if not already pushed).
+1. The repository is already pushed to `https://github.com/Adik12260506/dhundhguard-winterhacks-2026` (`main`). Push any new changes before deploying.
 2. In **AWS Amplify Console** → **Create new app** → connect your repository.
 3. Amplify will automatically read [amplify.yml](../amplify.yml) (`appRoot: frontend`, output `dist`).
 4. Set environment variables in Amplify:

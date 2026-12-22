@@ -126,6 +126,8 @@ Resources:
   ApiFunction:
     Type: AWS::Serverless::Function
     DependsOn: ApiFunctionLogGroup
+    Metadata:
+      BuildMethod: makefile
     Properties:
       FunctionName: !Sub "${AWS::StackName}-api"
       CodeUri: ../backend/
@@ -171,6 +173,8 @@ Resources:
   CleanupFunction:
     Type: AWS::Serverless::Function
     DependsOn: CleanupFunctionLogGroup
+    Metadata:
+      BuildMethod: makefile
     Properties:
       FunctionName: !Sub "${AWS::StackName}-cleanup"
       CodeUri: ../backend/

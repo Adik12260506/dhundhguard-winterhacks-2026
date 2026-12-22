@@ -1,6 +1,6 @@
 # DHUNDHGUARD — Deployment Guide
 
-> **Current Status:** AWS deployment artifacts are prepared and locally validated, but **not yet deployed** because `aws` CLI, `sam` CLI, `docker`, and AWS credentials are absent in this environment. Do not deploy without reviewing stack parameters and IAM permissions.
+> **Current Status:** Source code is published to GitHub (`https://github.com/Adik12260506/dhundhguard-winterhacks-2026`, branch `main`). AWS Lambda packaging is configured via `Metadata: BuildMethod: makefile` and `backend/Makefile` installing directly from `backend/requirements-lambda.txt`. AWS deployment has **not yet been executed** — and `sam validate` / `sam build` remain blocked in this environment because `aws` CLI, `sam` CLI, `docker`, and AWS credentials are not installed/configured here. Do not deploy without reviewing stack parameters and IAM permissions.
 
 ## Prerequisites
 - **AWS CLI v2** (`aws configure` or SSO configured)
@@ -8,18 +8,14 @@
 - **Docker** (if building Lambda packages with `--use-container`)
 - **Git remote** (GitHub, GitLab, or CodeCommit) for AWS Amplify Hosting
 
-## 1. Initialize & Push Repository (Manual Approval Required)
+## 1. Repository Status
 
-Before connecting Amplify, review staged files carefully and ensure no `.env`, `.db`, `node_modules/`, or `.venv/` entries appear:
+The repository is already initialized and pushed to GitHub:
 
-```bash
-git init
-git status
-git add .
-git commit -m "Initial DHUNDHGUARD release"
-# git remote add origin <your-repo-url>
-# git push -u origin main
-```
+- **Remote:** `https://github.com/Adik12260506/dhundhguard-winterhacks-2026`
+- **Branch:** `main` (initial release commit `b491381`)
+
+Before connecting Amplify or deploying subsequent changes, review `git status` and `git diff --cached` to ensure no `.env`, `.db`, `node_modules/`, `.venv/`, or `.aws-sam/` artifacts are staged.
 
 ## 2. Backend Deployment (API Gateway + Lambda + DynamoDB + EventBridge)
 
@@ -33,7 +29,7 @@ Resources provisioned:
 - **CloudWatch Log Groups**: 14-day retention.
 - **Optional SNS (`AlertsTopic`)**: Disabled by default (`EnableSnsAlerts=false`).
 
-> **Packaging note:** `sam build` reads `backend/requirements.txt` by default. Stage `backend/requirements-lambda.txt` (includes `mangum` and `boto3`, excludes `uvicorn[standard]`) as the Lambda manifest when building your deployment bundle.
+> **Packaging note:** Both `ApiFunction` and `CleanupFunction` declare `Metadata: BuildMethod: makefile` in `infrastructure/template.yaml`. During `sam build`, [backend/Makefile](../backend/Makefile) installs directly from `backend/requirements-lambda.txt` (includes `fastapi`, `pydantic`, `pydantic-settings`, `httpx`, `mangum`, and `boto3`; excludes `uvicorn[standard]`) and copies only `app/` into each Lambda artifact without modifying `backend/requirements.txt`. Always use `--use-container` (default in `infrastructure/deploy.sh`) so compiled dependencies target Linux `arm64` Python 3.12.
 
 Deploy command:
 ```bash

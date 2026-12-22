@@ -212,5 +212,23 @@ def test_sam_template_and_amplify_yaml_parse_cleanly() -> None:
     ):
         assert resource_name in sam_doc["Resources"]
 
+    assert sam_doc["Resources"]["ApiFunction"]["Properties"]["Handler"] == (
+        "app.lambda_handler.handler"
+    )
+    assert sam_doc["Resources"]["CleanupFunction"]["Properties"]["Handler"] == (
+        "app.lambda_cleanup.handler"
+    )
+    for fn_name in ("ApiFunction", "CleanupFunction"):
+        assert sam_doc["Resources"][fn_name]["Metadata"]["BuildMethod"] == "makefile"
+
+    makefile_text = (root / "backend" / "Makefile").read_text()
+    assert "build-ApiFunction:" in makefile_text
+    assert "build-CleanupFunction:" in makefile_text
+    assert "requirements-lambda.txt" in makefile_text
+
+    lambda_reqs = (root / "backend" / "requirements-lambda.txt").read_text()
+    for pkg in ("fastapi", "pydantic", "pydantic-settings", "httpx", "mangum", "boto3"):
+        assert pkg in lambda_reqs
+
     amplify_doc = yaml.safe_load((root / "amplify.yml").read_text())
     assert amplify_doc["applications"][0]["appRoot"] == "frontend"

@@ -13,7 +13,9 @@
 - [x] `.gitignore` excludes `node_modules/`, `.venv/`, `.env` / `.env.*`, `!.env.example`, `__pycache__/`, `*.py[cod]`, `.pytest_cache/`, `.ruff_cache/`, `backend/data/`, `*.db`, `frontend/dist/`, `*.tsbuildinfo`, `.aws-sam/`.
 - [x] `.env.example` files exist at root, `backend/.env.example`, and `frontend/.env.example`.
 - [x] Zero `.env`, `.pem`, `.key`, or `.db` files exist inside the repository tree.
-- [ ] **Action required:** Initialize Git (`git init`), review `git status` before staging, and push to your remote repository.
+- [x] Git repository initialized and pushed to `https://github.com/Adik12260506/dhundhguard-winterhacks-2026` (`main`, commit `b491381`).
+- [x] Lambda packaging configured in `infrastructure/template.yaml` (`Metadata: BuildMethod: makefile`) and `backend/Makefile` to install directly from `backend/requirements-lambda.txt` (`fastapi`, `pydantic`, `pydantic-settings`, `httpx`, `mangum`, `boto3`) without altering `backend/requirements.txt`.
+- [ ] **Action required (blocked in this environment):** Run `sam validate` and `sam build --use-container` on a machine with AWS SAM CLI and Docker (Linux `arm64` Python 3.12 wheels).
 
 ## Security & Privacy
 - [x] Automated secret scan found zero hardcoded AWS keys, private keys, or API tokens.
@@ -31,4 +33,4 @@
 - [ ] Verify real browser webcam flow on desktop and mobile HTTPS (`Open FogVision` → `Capture` → `Analyse` → `Retake` → `Close`, verify camera indicator turns off).
 - [ ] Verify real browser GPS prompt (`Use My Location` → accuracy circle on `/map` → deny permission → manual coordinate fallback).
 - [ ] Visual check across mobile (~375 px) and desktop (~1280 px) viewports, including navigation menu, Leaflet map tiles, and departure chart.
-- [ ] Deploy AWS SAM stack & Amplify app and run post-deployment `curl` checks (see [DEPLOYMENT.md](DEPLOYMENT.md)).
+- [ ] Deploy AWS SAM stack & Amplify app (not yet deployed; requires AWS CLI, SAM CLI, Docker, and AWS credentials) and run post-deployment `curl` checks (see [DEPLOYMENT.md](DEPLOYMENT.md)).
