@@ -1,0 +1,222 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  DHUNDHGUARD — Cost-conscious serverless AWS backend (API Gateway HTTP API,
+  AWS Lambda arm64, Amazon DynamoDB on-demand, EventBridge scheduled cleanup).
+
+Parameters:
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, staging, prod]
+    Description: Deployment environment label.
+
+  DynamoDBTablePrefix:
+    Type: String
+    Default: dhundhguard-prod
+    Description: Prefix for DynamoDB table names (must match app DYNAMODB_TABLE_PREFIX).
+
+  AllowedCorsOrigins:
+    Type: CommaDelimitedList
+    Default: "https://main.example.amplifyapp.com,http://127.0.0.1:5173"
+    Description: Comma-separated allowed browser origins (replace with your Amplify URL).
+
+  EnablePointInTimeRecovery:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Optional DynamoDB PITR (disabled by default to minimize cost).
+
+  EnableSnsAlerts:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Optional SNS topic for future severe-fog notifications (disabled by default).
+
+Conditions:
+  UsePointInTimeRecovery: !Equals [!Ref EnablePointInTimeRecovery, "true"]
+  CreateSnsTopic: !Equals [!Ref EnableSnsAlerts, "true"]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures:
+      - arm64
+    Tracing: PassThrough
+    Environment:
+      Variables:
+        APP_NAME: "DHUNDHGUARD API"
+        APP_VERSION: "0.1.0"
+        APP_ENV: production
+        LOG_LEVEL: INFO
+        LOG_FORMAT: json
+        REPORTS_BACKEND: dynamodb
+        DYNAMODB_TABLE_PREFIX: !Ref DynamoDBTablePrefix
+        HTTP_TIMEOUT_SECONDS: "8.0"
+        HTTP_MAX_RETRIES: "2"
+        WEATHER_CACHE_TTL_SECONDS: "300"
+
+Resources:
+  HazardReportsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "${DynamoDBTablePrefix}-hazard-reports"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePointInTimeRecovery, true, false]
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+        - AttributeName: hazard_type
+          AttributeType: S
+        - AttributeName: reported_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: category-reported_at-index
+          KeySchema:
+            - AttributeName: hazard_type
+              KeyType: HASH
+            - AttributeName: reported_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: expires_at_epoch
+        Enabled: true
+      Tags:
+        - Key: Project
+          Value: DHUNDHGUARD
+        - Key: Environment
+          Value: !Ref Environment
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 10
+        ThrottlingBurstLimit: 20
+      CorsConfiguration:
+        AllowOrigins: !Ref AllowedCorsOrigins
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+          - X-Request-ID
+        ExposeHeaders:
+          - X-Request-ID
+        MaxAge: 600
+
+  ApiFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-api"
+      RetentionInDays: 14
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ApiFunctionLogGroup
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-api"
+      CodeUri: ../backend/
+      Handler: app.lambda_handler.handler
+      MemorySize: 256
+      Timeout: 20
+      Environment:
+        Variables:
+          CORS_ORIGINS: !Join [",", !Ref AllowedCorsOrigins]
+      Policies:
+        - Statement:
+            - Sid: HazardReportsReadWrite
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Query
+                - dynamodb:Scan
+                - dynamodb:DeleteItem
+              Resource:
+                - !GetAtt HazardReportsTable.Arn
+                - !Sub "${HazardReportsTable.Arn}/index/*"
+      Events:
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/v1/{proxy+}
+            Method: ANY
+        OpenApiDocs:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /openapi.json
+            Method: GET
+
+  CleanupFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-cleanup"
+      RetentionInDays: 14
+
+  CleanupFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: CleanupFunctionLogGroup
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-cleanup"
+      CodeUri: ../backend/
+      Handler: app.lambda_cleanup.handler
+      MemorySize: 128
+      Timeout: 30
+      Policies:
+        - Statement:
+            - Sid: HazardReportsCleanupOnly
+              Effect: Allow
+              Action:
+                - dynamodb:Scan
+                - dynamodb:DeleteItem
+              Resource: !GetAtt HazardReportsTable.Arn
+      Events:
+        ExpiredReportsSchedule:
+          Type: Schedule
+          Properties:
+            Name: !Sub "${AWS::StackName}-expired-reports-cleanup"
+            Description: Purge expired community road hazard reports every 6 hours.
+            Schedule: rate(6 hours)
+            Enabled: true
+
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Condition: CreateSnsTopic
+    Properties:
+      TopicName: !Sub "${AWS::StackName}-winter-alerts"
+
+Outputs:
+  ApiBaseUrl:
+    Description: Public API Gateway HTTP API base URL (set as VITE_API_BASE_URL in Amplify).
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  HealthEndpoint:
+    Description: Deployed backend health check URL.
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/api/v1/health"
+  HazardReportsTableName:
+    Description: Amazon DynamoDB table storing community hazard reports.
+    Value: !Ref HazardReportsTable
+  ApiFunctionName:
+    Description: AWS Lambda function serving the FastAPI application.
+    Value: !Ref ApiFunction
+  CleanupFunctionName:
+    Description: AWS Lambda function cleaning up expired reports via EventBridge.
+    Value: !Ref CleanupFunction
+  AlertsTopicArn:
+    Condition: CreateSnsTopic
+    Description: Optional Amazon SNS topic ARN for severe weather notifications.
+    Value: !Ref AlertsTopic
